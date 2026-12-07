@@ -1,0 +1,325 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum LedgerKind {
+  DEPOSIT
+  WITHDRAWAL
+  BET_STAKE
+  BET_SETTLEMENT
+  VOID_REFUND
+  ADJUSTMENT
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum BetStatus {
+  OPEN
+  WON
+  LOST
+  VOID
+  CASHED_OUT
+}
+
+enum BetType {
+  SINGLE
+  ACCUMULATOR
+  SYSTEM
+}
+
+enum AssetKind {
+  FIAT
+  TOKEN
+}
+
+enum ConversionStatus {
+  QUOTED
+  PROCESSING
+  COMPLETED
+  FAILED
+  EXPIRED
+  CANCELLED
+}
+
+enum ComplianceStatus {
+  NOT_STARTED
+  PENDING
+  APPROVED
+  REJECTED
+  REVIEW_REQUIRED
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String
+  displayName  String?
+  currency     String       @default("USD") @db.VarChar(3)
+  isAdmin      Boolean      @default(false)
+  isSuspended  Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  wallet       Wallet?
+  bets         Bet[]
+  deposits     Deposit[]
+  withdrawals  Withdrawal[]
+  complianceStatus ComplianceStatus @default(NOT_STARTED)
+  walletAddressScreening WalletAddressScreening[]
+  cryptoDeposits CryptoDeposit[]
+  cryptoWithdrawals CryptoWithdrawal[]
+  conversionQuotes ConversionQuote[]
+
+  @@index([createdAt])
+}
+
+model Wallet {
+  id        String        @id @default(cuid())
+  userId    String        @unique
+  currency  String        @db.VarChar(3)
+  // Cached spendable amount; every change must be mirrored by an immutable ledger entry.
+  balance   Decimal       @default(0) @db.Decimal(20, 6)
+  // Separate demo balance from real/crypto balances. All real balance fields remain disabled in the application.
+  fiatCurrency String?    @db.VarChar(3)
+  tokenSymbol String?     @db.VarChar(24)
+  network String?         @db.VarChar(64)
+  availableTokenBalance Decimal @default(0) @db.Decimal(30, 12)
+  reservedTokenBalance Decimal @default(0) @db.Decimal(30, 12)
+  pendingDepositBalance Decimal @default(0) @db.Decimal(30, 12)
+  version   Int           @default(0)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  user      User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  entries   LedgerEntry[]
+
+  @@index([updatedAt])
+}
+
+model LedgerEntry {
+  id             String     @id @default(cuid())
+  walletId       String
+  kind           LedgerKind
+  // Signed amount: positive credits, negative debits. Never update/delete ledger rows.
+  amount         Decimal    @db.Decimal(20, 6)
+  balanceAfter   Decimal    @db.Decimal(20, 6)
+  currency       String     @db.VarChar(3)
+  reference      String     @unique
+  idempotencyKey String     @unique
+  metadata       Json?
+  createdAt      DateTime   @default(now())
+  wallet         Wallet     @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@index([walletId, createdAt])
+  @@index([kind, createdAt])
+}
+
+model Deposit {
+  id                String        @id @default(cuid())
+  userId            String
+  amount            Decimal       @db.Decimal(20, 6)
+  currency          String        @db.VarChar(3)
+  provider          String        @db.VarChar(40)
+  providerReference String?       @unique
+  idempotencyKey    String        @unique
+  status            PaymentStatus @default(PENDING)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Withdrawal {
+  id                String        @id @default(cuid())
+  userId            String
+  amount            Decimal       @db.Decimal(20, 6)
+  currency          String        @db.VarChar(3)
+  provider          String        @db.VarChar(40)
+  destinationRef    String
+  providerReference String?       @unique
+  idempotencyKey    String        @unique
+  status            PaymentStatus @default(PENDING)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Bet {
+  id             String    @id @default(cuid())
+  userId         String
+  type           BetType
+  status         BetStatus @default(OPEN)
+  stake          Decimal   @db.Decimal(20, 6)
+  totalOdds      Decimal   @db.Decimal(12, 6)
+  potentialPayout Decimal  @db.Decimal(20, 6)
+  settledAmount Decimal?   @db.Decimal(20, 6)
+  currency       String    @db.VarChar(3)
+  idempotencyKey String    @unique
+  commission     Decimal   @default(0) @db.Decimal(20, 6)
+  houseEdge      Decimal   @default(0) @db.Decimal(8, 6)
+  createdAt      DateTime  @default(now())
+  settledAt      DateTime?
+  user           User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  legs           BetLeg[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model BetLeg {
+  id          String   @id @default(cuid())
+  betId       String
+  eventId     String
+  eventName   String
+  market      String
+  selection   String
+  oddsAtPlace Decimal  @db.Decimal(12, 6)
+  outcome     String?
+  settledAt   DateTime?
+  bet         Bet      @relation(fields: [betId], references: [id], onDelete: Restrict)
+
+  @@index([eventId])
+  @@index([betId])
+}
+
+model HouseConfiguration {
+  id          String   @id @default(cuid())
+  scope       String   @unique // e.g. global, sport:football, or event:<provider-id>
+  houseEdge   Decimal  @default(0.05) @db.Decimal(8, 6)
+  commission  Decimal  @default(0) @db.Decimal(8, 6)
+  updatedBy   String
+  updatedAt   DateTime @updatedAt
+}
+
+model PaymentWebhookEvent {
+  id          String   @id @default(cuid())
+  provider    String   @db.VarChar(40)
+  externalId  String
+  payloadHash String   @db.VarChar(128)
+  receivedAt  DateTime @default(now())
+  processedAt DateTime?
+
+  @@unique([provider, externalId])
+  @@index([receivedAt])
+}
+
+model SupportedAsset {
+  id              String    @id @default(cuid())
+  symbol          String    @unique
+  network         String
+  kind            AssetKind
+  decimals        Int       @default(6)
+  enabled         Boolean   @default(false)
+  depositEnabled  Boolean   @default(false)
+  withdrawalEnabled Boolean @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([symbol, network])
+  @@index([enabled, kind])
+}
+
+model ConversionQuote {
+  id                  String           @id @default(cuid())
+  userId              String
+  sourceCurrency      String           @db.VarChar(24)
+  destinationCurrency String           @db.VarChar(24)
+  sourceAmount        Decimal          @db.Decimal(30, 12)
+  destinationAmount   Decimal          @db.Decimal(30, 12)
+  exchangeRate        Decimal          @db.Decimal(30, 12)
+  feeAmount           Decimal          @db.Decimal(30, 12)
+  provider            String           @db.VarChar(80)
+  providerReference   String?          @unique
+  idempotencyKey      String           @unique
+  status              ConversionStatus @default(QUOTED)
+  quotedAt            DateTime         @default(now())
+  expiresAt           DateTime
+  completedAt         DateTime?
+  metadata            Json?
+  user                User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, quotedAt])
+  @@index([status, expiresAt])
+}
+
+model CryptoDeposit {
+  id                String        @id @default(cuid())
+  userId            String
+  fiatAmount        Decimal       @db.Decimal(20, 6)
+  fiatCurrency      String        @db.VarChar(3)
+  tokenAmount       Decimal       @db.Decimal(30, 12)
+  tokenSymbol       String        @db.VarChar(24)
+  network           String        @db.VarChar(64)
+  exchangeRate      Decimal       @db.Decimal(30, 12)
+  feeAmount         Decimal       @db.Decimal(30, 12)
+  provider          String        @db.VarChar(80)
+  providerReference String?       @unique
+  transactionHash   String?       @unique
+  idempotencyKey    String        @unique
+  status            PaymentStatus @default(PENDING)
+  confirmations     Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  completedAt       DateTime?
+  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([tokenSymbol, network])
+}
+
+model CryptoWithdrawal {
+  id                String        @id @default(cuid())
+  userId            String
+  tokenAmount       Decimal       @db.Decimal(30, 12)
+  tokenSymbol       String        @db.VarChar(24)
+  network           String        @db.VarChar(64)
+  fiatAmount        Decimal       @db.Decimal(20, 6)
+  fiatCurrency      String        @db.VarChar(3)
+  exchangeRate      Decimal       @db.Decimal(30, 12)
+  feeAmount         Decimal       @db.Decimal(30, 12)
+  destinationRef    String
+  provider          String        @db.VarChar(80)
+  providerReference String?       @unique
+  transactionHash   String?       @unique
+  idempotencyKey    String        @unique
+  status            PaymentStatus @default(PENDING)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  completedAt       DateTime?
+  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([tokenSymbol, network])
+}
+
+model WalletAddressScreening {
+  id          String   @id @default(cuid())
+  userId      String
+  address     String
+  network     String
+  riskScore   Int
+  status      ComplianceStatus @default(PENDING)
+  provider    String
+  providerReference String?
+  screenedAt  DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([address, network])
+  @@index([userId, screenedAt])
+  @@index([status, riskScore])
+}
