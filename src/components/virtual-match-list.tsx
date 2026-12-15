@@ -5,12 +5,13 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownUp, ChevronRight, Clock3, Radio, TrendingDown, TrendingUp } from "lucide-react";
 import { matches, type Match } from "@/lib/mock-data";
 import { formatOdds, useBetSlip } from "@/store/bet-slip";
-import { useLiveOdds, type OddsTick } from "@/components/use-live-odds";
+import { useLiveOdds } from "@/components/use-live-odds";
 
-function MatchRow({ match, ticks }: { match: Match; ticks: Record<string, OddsTick> }) {
+function MatchRow({ match }: { match: Match }) {
   const oddsFormat = useBetSlip((state) => state.oddsFormat);
   const picks = useBetSlip((state) => state.picks);
   const togglePick = useBetSlip((state) => state.togglePick);
+  const ticks = useLiveOdds();
   const market = match.markets[0];
   const score = match.live ? `${match.live.home} : ${match.live.away}` : undefined;
 
@@ -39,7 +40,7 @@ function MatchRow({ match, ticks }: { match: Match; ticks: Record<string, OddsTi
           })}
         </div>
       </div>
-      <span className="more-markets" aria-label={`${market.picks.length} market${market.picks.length === 1 ? "" : "s"} for ${match.home} versus ${match.away}`}><span>+{Math.max(0, 24 - market.picks.length)}</span><ChevronRight size={15} /></span>
+      <button className="more-markets" aria-label={`More markets for ${match.home} versus ${match.away}`}><span>+24</span><ChevronRight size={15} /></button>
     </div>
   </article>;
 }
@@ -53,7 +54,7 @@ export function VirtualMatchList({ activeSport }: { activeSport: string }) {
 
   return <div ref={parentRef} className="virtual-feed" aria-label="Sports fixtures">
     {filtered.length ? <div className="virtual-spacer" style={{ height: `${virtualizer.getTotalSize()}px` }}>
-      {virtualizer.getVirtualItems().map((row) => <div key={filtered[row.index].id} ref={virtualizer.measureElement} data-index={row.index} className="virtual-row" style={{ transform: `translateY(${row.start}px)` }}><MatchRow match={filtered[row.index]} ticks={liveTicks} /></div>)}
+      {virtualizer.getVirtualItems().map((row) => <div key={filtered[row.index].id} ref={virtualizer.measureElement} data-index={row.index} className="virtual-row" style={{ transform: `translateY(${row.start}px)` }}><MatchRow match={filtered[row.index]} /></div>)}
     </div> : <div className="empty-feed"><Radio size={20} /><strong>No matches in this category</strong><span>Choose another sport to keep browsing.</span></div>}
     <div className="feed-footer"><ArrowDownUp size={13} /> Odds refresh automatically · demo feed</div>
   </div>;

@@ -110,10 +110,7 @@ export default function CrashGame() {
     const hash = await sha256(`${serverSeed}:${clientSeed}:${nextRound}`);
     const hashValue = BigInt(`0x${hash.slice(0, 13)}`);
     const range = BigInt(2 ** 52);
-    const fraction = Number(hashValue) / Number(range);
-    const exactMultiplier = fraction >= 0.99
-      ? 1
-      : Math.max(1, Math.floor((0.99 / (1 - fraction)) * 100) / 100);
+    const exactMultiplier = hashValue % BigInt("101") === BigInt("0") ? 1 : Math.max(1, Math.floor((0.99 * Number(range) / Number(range - hashValue)) * 100) / 100);
     const duration = Math.max(1.05, Math.min(9, Math.log(exactMultiplier) / 0.56));
     setResult({ serverSeed, clientSeed, nonce: nextRound, hash, multiplier: exactMultiplier });
     setRound(nextRound);

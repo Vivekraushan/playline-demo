@@ -13,7 +13,6 @@ export function useLiveOdds() {
 
   useEffect(() => {
     const apply = (key: string, odds: number) => {
-      if (!key || !Number.isFinite(odds) || odds < 1.05 || odds > 1000) return;
       setTicks((current) => ({
         ...current,
         [key]: { key, odds, direction: odds >= (current[key]?.odds ?? odds) ? "up" : "down", stamp: Date.now() },

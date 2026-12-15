@@ -8,26 +8,37 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/**/*.test.ts",
+    "test:payments": "tsx --test src/lib/payments/verify-crypto-deposit.test.ts src/lib/payments/evm-deposit-verifier.test.ts src/lib/payments/derive-evm-address.test.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "odds:dev": "tsx server/odds-server.ts"
   },
   "dependencies": {
+	"@noble/curves": "^1.8.0",
+    "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "@reown/appkit": "^2.0.0",
+    "@reown/appkit-adapter-wagmi": "^2.0.0",
+    "@scure/bip32": "^2.5.0",
+    "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-virtual": "^3.13.12",
+    "@wagmi/connectors": "^8.2.5",
     "js-sha256": "^1.1.0",
     "lucide-react": "^0.468.0",
     "next": "^15.1.0",
+    "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",
+    "viem": "^2.58.13",
+    "wagmi": "^3.7.12",
     "zustand": "^5.0.2"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.0",
     "@types/node": "^22.10.2",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "eslint": "^9.17.0",
@@ -36,10 +47,5 @@
     "tailwindcss": "^4.0.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
-  },
-  "overrides": {
-    "postcss": "8.5.34",
-    "ws": "8.23.1",
-    "effect": "3.22.1"
   }
 }

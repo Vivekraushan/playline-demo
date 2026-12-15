@@ -5,11 +5,8 @@ import { matches } from "../src/lib/mock-data";
 const port = Number(process.env.ODDS_PORT ?? 4001);
 const httpServer = createServer();
 const io = new Server(httpServer, {
-  cors: { origin: (process.env.ODDS_ALLOWED_ORIGIN ?? "http://localhost:3000").split(",").map((origin) => origin.trim()), methods: ["GET"] },
+  cors: { origin: process.env.ODDS_ALLOWED_ORIGIN ?? "http://localhost:3000", methods: ["GET"] },
   transports: ["websocket"],
-  maxHttpBufferSize: 4_096,
-  pingInterval: 25_000,
-  pingTimeout: 20_000,
 });
 
 io.on("connection", (socket) => {

@@ -52,8 +52,26 @@ export interface CryptoConversionProvider {
   executeQuote(quoteId: string, idempotencyKey: string): Promise<never>;
 }
 
+export interface CryptoDepositAddress {
+  address: string;
+  asset: CryptoAsset;
+  network: CryptoNetwork;
+  memo?: string;
+  expiresAt?: string;
+}
+
+export interface VerifiedCryptoTransaction {
+  transactionHash: string;
+  asset: CryptoAsset;
+  network: CryptoNetwork;
+  toAddress: string;
+  amount: string;
+  confirmations: number;
+  includedInCanonicalChain: boolean;
+}
+
 export interface BlockchainWalletProvider {
-  getDepositAddress(userId: string, asset: CryptoAsset, network: CryptoNetwork): Promise<never>;
+  getDepositAddress(userId: string, asset: CryptoAsset, network: CryptoNetwork): Promise<CryptoDepositAddress>;
   submitWithdrawal(input: {
     address: string;
     amount: string;
@@ -68,7 +86,7 @@ export interface BlockchainTransactionMonitor {
     transactionHash: string;
     asset: CryptoAsset;
     network: CryptoNetwork;
-  }): Promise<never>;
+  }): Promise<VerifiedCryptoTransaction | null>;
 }
 
 export const REAL_PAYMENT_ERROR =

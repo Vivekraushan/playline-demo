@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { ReownProvider } from "@/components/reown-provider";
 import "./globals.css";
+import "./payments.css";
 
 export const metadata: Metadata = {
   title: "Playline — Sports & Games",
@@ -9,7 +11,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><ReownProvider>{children}</ReownProvider></body>
     </html>
   );
 }

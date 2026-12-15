@@ -18,9 +18,21 @@ enum LedgerKind {
 enum PaymentStatus {
   PENDING
   PROCESSING
+  CONFIRMING
   COMPLETED
   FAILED
   CANCELLED
+}
+
+enum CryptoAsset {
+  USDT
+  USDC
+}
+
+enum CryptoNetwork {
+  TRON
+  ETHEREUM
+  SOLANA
 }
 
 enum BetStatus {
@@ -37,25 +49,11 @@ enum BetType {
   SYSTEM
 }
 
-enum AssetKind {
-  FIAT
-  TOKEN
-}
-
-enum ConversionStatus {
-  QUOTED
-  PROCESSING
-  COMPLETED
-  FAILED
-  EXPIRED
-  CANCELLED
-}
-
-enum ComplianceStatus {
-  NOT_STARTED
+enum EvmInvoiceStatus {
   PENDING
-  APPROVED
-  REJECTED
+  CONFIRMING
+  COMPLETED
+  EXPIRED
   REVIEW_REQUIRED
 }
 
@@ -72,12 +70,8 @@ model User {
   wallet       Wallet?
   bets         Bet[]
   deposits     Deposit[]
-  withdrawals  Withdrawal[]
-  complianceStatus ComplianceStatus @default(NOT_STARTED)
-  walletAddressScreening WalletAddressScreening[]
   cryptoDeposits CryptoDeposit[]
-  cryptoWithdrawals CryptoWithdrawal[]
-  conversionQuotes ConversionQuote[]
+  withdrawals  Withdrawal[]
 
   @@index([createdAt])
 }
@@ -88,13 +82,6 @@ model Wallet {
   currency  String        @db.VarChar(3)
   // Cached spendable amount; every change must be mirrored by an immutable ledger entry.
   balance   Decimal       @default(0) @db.Decimal(20, 6)
-  // Separate demo balance from real/crypto balances. All real balance fields remain disabled in the application.
-  fiatCurrency String?    @db.VarChar(3)
-  tokenSymbol String?     @db.VarChar(24)
-  network String?         @db.VarChar(64)
-  availableTokenBalance Decimal @default(0) @db.Decimal(30, 12)
-  reservedTokenBalance Decimal @default(0) @db.Decimal(30, 12)
-  pendingDepositBalance Decimal @default(0) @db.Decimal(30, 12)
   version   Int           @default(0)
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
@@ -137,6 +124,31 @@ model Deposit {
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
+}
+
+model CryptoDeposit {
+  id                    String        @id @default(cuid())
+  userId                String
+  asset                 CryptoAsset
+  network               CryptoNetwork
+  depositAddress        String
+  expectedAmount        Decimal?      @db.Decimal(36, 18)
+  receivedAmount        Decimal?      @db.Decimal(36, 18)
+  transactionHash       String?
+  confirmations         Int           @default(0)
+  requiredConfirmations Int
+  status                PaymentStatus @default(PENDING)
+  idempotencyKey        String        @unique
+  detectedAt            DateTime?
+  confirmedAt           DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  user                  User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([network, transactionHash])
+  @@index([userId, createdAt])
+  @@index([network, status, createdAt])
+  @@index([depositAddress, status])
 }
 
 model Withdrawal {
@@ -216,110 +228,123 @@ model PaymentWebhookEvent {
   @@index([receivedAt])
 }
 
-model SupportedAsset {
-  id              String    @id @default(cuid())
-  symbol          String    @unique
-  network         String
-  kind            AssetKind
-  decimals        Int       @default(6)
-  enabled         Boolean   @default(false)
-  depositEnabled  Boolean   @default(false)
-  withdrawalEnabled Boolean @default(false)
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+model EvmWalletAccount {
+  id            String                  @id @default(cuid())
+  address       String                  @unique @db.VarChar(42)
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  sessions      EvmWalletSession[]
+  invoices      EvmDepositInvoice[]
+  balances      EvmCryptoBalance[]
+  ledgerEntries EvmCryptoLedgerEntry[]
+  auditEvents   PaymentAuditEvent[]
 
-  @@unique([symbol, network])
-  @@index([enabled, kind])
+  @@index([createdAt])
 }
 
-model ConversionQuote {
-  id                  String           @id @default(cuid())
-  userId              String
-  sourceCurrency      String           @db.VarChar(24)
-  destinationCurrency String           @db.VarChar(24)
-  sourceAmount        Decimal          @db.Decimal(30, 12)
-  destinationAmount   Decimal          @db.Decimal(30, 12)
-  exchangeRate        Decimal          @db.Decimal(30, 12)
-  feeAmount           Decimal          @db.Decimal(30, 12)
-  provider            String           @db.VarChar(80)
-  providerReference   String?          @unique
-  idempotencyKey      String           @unique
-  status              ConversionStatus @default(QUOTED)
-  quotedAt            DateTime         @default(now())
-  expiresAt           DateTime
-  completedAt         DateTime?
-  metadata            Json?
-  user                User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+model EvmAuthChallenge {
+  id        String    @id @default(cuid())
+  address   String    @db.VarChar(42)
+  nonce     String    @unique @db.VarChar(64)
+  domain    String    @db.VarChar(255)
+  message   String    @db.Text
+  chainId   Int
+  expiresAt DateTime
+  consumedAt DateTime?
+  createdAt DateTime  @default(now())
 
-  @@index([userId, quotedAt])
+  @@index([address, expiresAt])
+  @@index([expiresAt])
+}
+
+model EvmWalletSession {
+  id          String           @id @default(cuid())
+  accountId   String
+  tokenHash   String           @unique @db.Char(64)
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime         @default(now())
+  account     EvmWalletAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, expiresAt])
+}
+
+model EvmAddressSequence {
+  network   String   @id @db.VarChar(16)
+  nextIndex Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+model EvmDepositInvoice {
+  id                   String           @id @default(cuid())
+  accountId            String
+  reference            String           @unique @db.VarChar(40)
+  idempotencyKey       String           @unique @db.Char(64)
+  network              String           @db.VarChar(16)
+  asset                String           @db.VarChar(4)
+  chainId              Int
+  tokenContract        String           @db.VarChar(42)
+  recipientAddress     String           @db.VarChar(42)
+  derivationIndex      Int
+  expectedAmount       Decimal          @db.Decimal(36, 6)
+  receivedAmount       Decimal?         @db.Decimal(36, 6)
+  transactionHash      String?          @db.VarChar(66)
+  confirmations        Int              @default(0)
+  requiredConfirmations Int
+  status               EvmInvoiceStatus @default(PENDING)
+  expiresAt            DateTime
+  verifiedAt           DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  account              EvmWalletAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  ledgerEntry          EvmCryptoLedgerEntry?
+
+  @@unique([network, derivationIndex])
+  @@unique([network, recipientAddress])
+  @@unique([network, transactionHash])
+  @@index([accountId, createdAt])
   @@index([status, expiresAt])
 }
 
-model CryptoDeposit {
-  id                String        @id @default(cuid())
-  userId            String
-  fiatAmount        Decimal       @db.Decimal(20, 6)
-  fiatCurrency      String        @db.VarChar(3)
-  tokenAmount       Decimal       @db.Decimal(30, 12)
-  tokenSymbol       String        @db.VarChar(24)
-  network           String        @db.VarChar(64)
-  exchangeRate      Decimal       @db.Decimal(30, 12)
-  feeAmount         Decimal       @db.Decimal(30, 12)
-  provider          String        @db.VarChar(80)
-  providerReference String?       @unique
-  transactionHash   String?       @unique
-  idempotencyKey    String        @unique
-  status            PaymentStatus @default(PENDING)
-  confirmations     Int           @default(0)
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
-  completedAt       DateTime?
-  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+model EvmCryptoBalance {
+  id        String           @id @default(cuid())
+  accountId String
+  network   String           @db.VarChar(16)
+  asset     String           @db.VarChar(4)
+  amount    Decimal          @default(0) @db.Decimal(36, 6)
+  version   Int              @default(0)
+  updatedAt DateTime         @updatedAt
+  account   EvmWalletAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
 
-  @@index([userId, createdAt])
-  @@index([status, createdAt])
-  @@index([tokenSymbol, network])
+  @@unique([accountId, network, asset])
+  @@index([updatedAt])
 }
 
-model CryptoWithdrawal {
-  id                String        @id @default(cuid())
-  userId            String
-  tokenAmount       Decimal       @db.Decimal(30, 12)
-  tokenSymbol       String        @db.VarChar(24)
-  network           String        @db.VarChar(64)
-  fiatAmount        Decimal       @db.Decimal(20, 6)
-  fiatCurrency      String        @db.VarChar(3)
-  exchangeRate      Decimal       @db.Decimal(30, 12)
-  feeAmount         Decimal       @db.Decimal(30, 12)
-  destinationRef    String
-  provider          String        @db.VarChar(80)
-  providerReference String?       @unique
-  transactionHash   String?       @unique
-  idempotencyKey    String        @unique
-  status            PaymentStatus @default(PENDING)
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
-  completedAt       DateTime?
-  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+model EvmCryptoLedgerEntry {
+  id             String           @id @default(cuid())
+  accountId      String
+  invoiceId      String           @unique
+  network        String           @db.VarChar(16)
+  asset          String           @db.VarChar(4)
+  amount         Decimal          @db.Decimal(36, 6)
+  transactionHash String          @unique @db.VarChar(66)
+  idempotencyKey String           @unique @db.VarChar(128)
+  createdAt      DateTime         @default(now())
+  account        EvmWalletAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  invoice        EvmDepositInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
 
-  @@index([userId, createdAt])
-  @@index([status, createdAt])
-  @@index([tokenSymbol, network])
+  @@index([accountId, createdAt])
 }
 
-model WalletAddressScreening {
-  id          String   @id @default(cuid())
-  userId      String
-  address     String
-  network     String
-  riskScore   Int
-  status      ComplianceStatus @default(PENDING)
-  provider    String
-  providerReference String?
-  screenedAt  DateTime @default(now())
-  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+model PaymentAuditEvent {
+  id        String            @id @default(cuid())
+  accountId String?
+  action    String            @db.VarChar(48)
+  subject   String?           @db.VarChar(80)
+  details   Json?
+  createdAt DateTime          @default(now())
+  account   EvmWalletAccount? @relation(fields: [accountId], references: [id], onDelete: Restrict)
 
-  @@unique([address, network])
-  @@index([userId, screenedAt])
-  @@index([status, riskScore])
+  @@index([accountId, createdAt])
+  @@index([action, createdAt])
 }
